@@ -121,14 +121,6 @@ flower-superlink --insecure
 With the 'SuperLink' up and running, we can now launch a `SuperNode` on each embedded device. To do this, make sure you know the IP address of the machine running the `SuperLink` and that the necessary data has been copied to the device.
 Ensure the Python environment you created earlier when setting up your device has all dependencies installed. 
 Now, launch your 'SuperNode'  
-```bash
-# Repeat for each embedded device (adjust SuperLink IP and partition-id)
-flower-supernode --insecure --superlink SuperLink_IP:9092 \
-  --node-config 'partition-id=0 num-partitions=4 which_dataset="mobile"'
-```
-Repeat for each embedded device that you want to connect to the `SuperLink`. Change partition-id if you want the Client to use different Data.
-
-If you want to use SuperLink and SuperNode on PC with multiple Terminals launch 'Supernode' with this
 
 | Config Name | Argument |
 | ----------- | -------- |
@@ -138,7 +130,8 @@ If you want to use SuperLink and SuperNode on PC with multiple Terminals launch 
 | framework | `pytorch` or `android` |
 
 ```bash
-# Repeat for each embedded device (adjust SuperLink IP, Clientappio Port and partition-id)
+# Repeat for each embedded device (each device needs the env-variable)
+export TPOT_DATA_DIR="/path/to/t-pot_data_analysis"
 flower-supernode --insecure --superlink SuperLink_IP:9092 \
   --host 127.0.0.1 --port 9097 \
   --node-config 'partition-id=0 num-partitions=4 which_dataset="laptop" framework="pytorch"'
