@@ -118,9 +118,8 @@ flower-superlink --insecure
 ```
 ### Connecting Flower SuperNodes
 
-With the 'SuperLink' up and running, we can now launch a `SuperNode` on each embedded device. To do this, make sure you know the IP address of the machine running the `SuperLink` and that the necessary data has been copied to the device.
+With the 'SuperLink' up and running, you can now launch a `SuperNode` on each embedded device. To do this, make sure you know the IP address of the machine running the `SuperLink` and that the necessary data has been copied to the device.
 Ensure the Python environment you created earlier when setting up your device has all dependencies installed. 
-Now, launch your 'SuperNode'  
 
 | Config Name | Argument |
 | ----------- | -------- |
@@ -136,7 +135,6 @@ flower-supernode --insecure --superlink SuperLink_IP:9092 \
   --host 127.0.0.1 --port 9097 \
   --node-config 'partition-id=0 num-partitions=4 which_dataset="laptop" framework="pytorch"'
 ```
-Change the clientappio-api-address Port for each Client. Change partition-id if you want the Client to use different Data.
 
 ### Run the Flower App
 
