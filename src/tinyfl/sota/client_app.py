@@ -29,7 +29,9 @@ from sklearn.metrics import (
 
 from src.tinyfl.autoencoder import Autoencoder
 from src.tinyfl.autoencoder import train as train_fn
+
 from src.tinyfl import constants
+
 from src.tinyfl.sota.dataset_load_tpot import DatasetLoad # T-Pot dataset, one client per IoT device
 
 torch.use_deterministic_algorithms(True)

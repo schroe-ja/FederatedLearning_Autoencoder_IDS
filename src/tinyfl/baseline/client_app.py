@@ -28,9 +28,8 @@ from sklearn.metrics import (
 )
 
 from src.tinyfl.autoencoder import Autoencoder
-from src.tinyfl.baseline.task import test as test_fn
 from src.tinyfl.autoencoder import train as train_fn
-from src.tinyfl.evaluation_metrics import EvaluationMetrics
+
 from src.tinyfl import constants
 
 from src.tinyfl.baseline.dataset_load_tpot import DatasetLoad # T-Pot dataset, one client per IoT device

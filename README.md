@@ -131,9 +131,17 @@ Repeat for each embedded device that you want to connect to the `SuperLink`. Cha
 If you want to use SuperLink and SuperNode on PC with multiple Terminals launch 'Supernode' with this
 ```bash
 # Repeat for each embedded device (adjust SuperLink IP, Clientappio Port and partition-id)
+
+| Config Name | Argument |
+| ----------- | -------- |
+| partition   | 0 - 9    |
+| num-partitions | 2 - 10 |
+| which_dataset | Name of dataset |
+| framework | `pytorch` or `android` |
+
 flower-supernode --insecure --superlink SuperLink_IP:9092 \
   --host 127.0.0.1 --port 9097 \
-  --node-config 'partition-id=0 num-partitions=4 which_dataset="laptop"'
+  --node-config 'partition-id=0 num-partitions=4 which_dataset="laptop" framework="pytorch"'
 ```
 Change the clientappio-api-address Port for each Client. Change partition-id if you want the Client to use different Data.
 
