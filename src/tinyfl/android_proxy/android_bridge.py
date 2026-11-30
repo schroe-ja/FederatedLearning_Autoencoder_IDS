@@ -8,12 +8,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from flwr.proto import transport_pb2 as pb
 from flwr.proto import transport_pb2_grpc as rpc
 
-
 requests = Queue()
 responses = Queue()
 connected = Event()
 lock = Lock()
-
 
 class AndroidBridge(rpc.FlowerServiceServicer):
 
@@ -38,11 +36,9 @@ class AndroidBridge(rpc.FlowerServiceServicer):
 
         except StopIteration:
             pass
-
         finally:
             connected.clear()
             lock.release()
-
 
 class Handler(BaseHTTPRequestHandler):
 
@@ -51,9 +47,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(503, "Android not connected")
             return
 
-        data = self.rfile.read(
-            int(self.headers["Content-Length"])
-        )
+        data = self.rfile.read(int(self.headers["Content-Length"]))
 
         requests.put(pb.ServerMessage.FromString(data))
 

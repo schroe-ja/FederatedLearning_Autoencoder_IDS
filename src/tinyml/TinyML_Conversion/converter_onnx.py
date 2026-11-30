@@ -1,13 +1,13 @@
 import torch
 import torch.nn as nn
-#from torchviz import make_dot
+
 class Autoencoder(nn.Module):
     def __init__(self, input_dim,dropout_rate=0.4): #input dimension hardcoded
         super(Autoencoder, self).__init__()
-# Encoder: Compresses data
+
         self.encoder = nn.Sequential(
             nn.Linear(input_dim, 48),
-            nn.BatchNorm1d(48),      # Helps training stability
+            nn.BatchNorm1d(48), # Helps training stability
             nn.ReLU(),      
             
             nn.Linear(48, 24),
@@ -17,8 +17,7 @@ class Autoencoder(nn.Module):
             
             nn.Linear(24, 6)         
         )
-        
-        # Decoder: Reconstructs data
+
         self.decoder = nn.Sequential(
             nn.Linear(6, 24),
             nn.BatchNorm1d(24),
@@ -35,14 +34,13 @@ class Autoencoder(nn.Module):
         encoded = self.encoder(x)
         decoded = self.decoder(encoded)
         return decoded
-# Modell bauen und laden
-device = torch.device("cpu") # Always export from CPU
+
+device = torch.device("cpu")
 model = Autoencoder(67)
 
 model.load_state_dict(torch.load("final_model.pt",map_location=device))
 model.eval()
 
-# To get just the encoder
 model_enc = model.encoder
 model_enc.eval()
 

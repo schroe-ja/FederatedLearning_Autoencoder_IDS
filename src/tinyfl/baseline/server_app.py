@@ -14,6 +14,7 @@ app = ServerApp()
 
 @app.main()
 def main(grid: Grid, context: Context) -> None:
+    
     """Main entry point for the ServerApp."""
     # Read run config
     fraction_train: float = context.run_config["fraction-train"]
@@ -21,9 +22,6 @@ def main(grid: Grid, context: Context) -> None:
     lr: float = context.run_config["lr"]
     mu: float = context.run_config["mu"]
     input_dim: int = context.run_config["input-dim"]
-    #current_round: int = context.run_config["num-server-rounds"]
-
-    #which_dataset: int = context.run_config["which_dataset"]
     
     # Load global model
     global_model = Autoencoder(input_dim)
@@ -36,7 +34,7 @@ def main(grid: Grid, context: Context) -> None:
     result = strategy.start(
         grid=grid,
         initial_arrays=arrays,
-        train_config=ConfigRecord({"lr": lr},{"mu": mu}),
+        train_config=ConfigRecord({"lr": lr, "mu": mu}),
         num_rounds=num_rounds,  
         evaluate_fn=global_evaluate,
     )

@@ -19,6 +19,6 @@ def tflite_to_c_array(tflite_file, c_file, array_name):
         f.write(f"const int {array_name}_len = {len(data)};\n")
     print(f"Generated {c_file}")
 
-# Generate your C++ headers
+# Generate C++ headers
 tflite_to_c_array("model_quant.tflite", "model.h", "model_tflite")
 tflite_to_c_array("model_enc_quant.tflite", "model_encoder.h", "model_enc_tflite")

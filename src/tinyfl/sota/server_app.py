@@ -5,6 +5,7 @@ import torch
 from flwr.app import ArrayRecord, ConfigRecord, Context
 from flwr.serverapp import Grid, ServerApp
 from flwr.serverapp.strategy import FedProx
+
 from src.tinyfl.sota.task import global_evaluate
 from src.tinyfl.autoencoder import Autoencoder
 
@@ -13,6 +14,7 @@ app = ServerApp()
 
 @app.main()
 def main(grid: Grid, context: Context) -> None:
+    
     """Main entry point for the ServerApp."""
     # Read run config
     fraction_train: float = context.run_config["fraction-train"]
@@ -20,9 +22,6 @@ def main(grid: Grid, context: Context) -> None:
     lr: float = context.run_config["lr"]
     mu: float = context.run_config["mu"]
     input_dim: int = context.run_config["input-dim"]
-    #current_round: int = context.run_config["num-server-rounds"]
-
-    #which_dataset: int = context.run_config["which_dataset"]
     
     # Load global model
     global_model = Autoencoder(input_dim)

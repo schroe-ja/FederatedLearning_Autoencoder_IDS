@@ -3,53 +3,39 @@
 import time
 import numpy as np
 
-from flwr.app import ArrayRecord, Context, Message, MetricRecord, RecordDict
+from flwr.app import (
+    ArrayRecord, 
+    Context, 
+    Message,
+    MetricRecord, 
+    RecordDict
+)
 from flwr.clientapp import ClientApp
 
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
-from sklearn.metrics import roc_auc_score, confusion_matrix, precision_recall_curve, roc_curve,auc, average_precision_score, classification_report, precision_score
+from sklearn.metrics import (
+    roc_auc_score, 
+    confusion_matrix, 
+    precision_recall_curve, 
+    roc_curve,
+    auc, 
+    average_precision_score, 
+    classification_report, 
+    precision_score
+)
 
 from src.tinyfl.autoencoder import Autoencoder
-from src.tinyfl.sota.task import test as test_fn
 from src.tinyfl.autoencoder import train as train_fn
 from src.tinyfl import constants
 from src.tinyfl.sota.dataset_load_tpot import DatasetLoad # T-Pot dataset, one client per IoT device
 
 torch.use_deterministic_algorithms(True)
 
-# Flower ClientApp
 app = ClientApp()
 ld = DatasetLoad()
-
-def phase_recall(y_pred_malicious, phase_malicious_test, model_name):
-    y_pred = np.asarray(y_pred_malicious).ravel()
-    phases = np.asarray(phase_malicious_test).ravel()
-
-    if len(y_pred) != len(phases):
-        raise ValueError("Predictions and phase labels have different lengths")
-
-    results = {}
-
-    for phase in ["scan", "distribution"]:
-        mask = phases == phase
-
-        if not np.any(mask):
-            print(f"{model_name} - {phase}: no test samples")
-            continue
-
-        recall = float(np.mean(y_pred[mask] == 1))
-        results[phase] = recall
-
-        print(
-            f"{model_name} - {phase} detection rate: "
-            f"{recall:.2%} "
-            f"({np.sum(y_pred[mask] == 1)}/{np.sum(mask)})"
-        )
-
-    return results
 
 @staticmethod
 def select_client_groups(df, device_name, device_names, group_column):
@@ -91,9 +77,7 @@ def train(msg: Message, context: Context):
     partition_id = int(context.node_config["partition-id"])
     num_partitions = int(context.node_config["num-partitions"])
     partition = partition_id
-    #which_dataset: int = context.run_config["which_dataset"]
 
-    #trainloader, validaton_loader, _ ,_, _,_,_ = load_mono_dataset(partition, num_partitions,which_dataset=which_dataset)
     trainloader, validaton_loader = ld.load_device_dataset(
         device_name
     )
@@ -128,7 +112,6 @@ def train(msg: Message, context: Context):
 
 @app.evaluate()
 def evaluate(msg: Message, context: Context):
-    """Evaluate the model on local data."""
 
     start_time = time.time()
 
@@ -144,7 +127,6 @@ def evaluate(msg: Message, context: Context):
     partition_id = context.node_config["partition-id"]
     device_name = str(context.node_config["which_dataset"])
     partition = partition_id
-    #which_dataset: int = context.run_config["which_dataset"]
 
     trainloader, validaton_loader = ld.load_device_dataset(
         device_name
