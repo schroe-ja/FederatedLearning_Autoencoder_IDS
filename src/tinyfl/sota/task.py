@@ -141,11 +141,8 @@ def test(net, X_benign_test, X_malicious_test, X_iotpot_test, X_Validation, part
     dt_tinyml.fit(X_train_int16, y_dt) 
 
     return (
-        threshold_percentile,
-        errors_val,
         errors_benign,
         errors_malicious,
-        errors_iotpot,
         y_pred_benign_percentile,
         y_pred_malicious_percentile,
         y_pred_iotpot_percentile,
@@ -154,8 +151,6 @@ def test(net, X_benign_test, X_malicious_test, X_iotpot_test, X_Validation, part
         y_pred_malicious,
         y_proba_malicious,
         y_pred_iotpot,
-        y_proba_iotpot,
-        dt,
         dt_tinyml
     )
 
@@ -172,18 +167,15 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
     device = torch.device("cpu")
     model.to(device)
 
-    _, _, X_benign_test, X_malicious_test, X_Validation, X_train_dt, y_dt, phase_malicious_test = ld.load_centralized_dataset()
+    X_benign_test, X_malicious_test, X_Validation, X_train_dt, y_dt, phase_malicious_test = ld.load_centralized_dataset()
 
     X_iotpot_test = ld.load_binary_info_test(constants.IOTPOT_BINARY_INFO_FILE)
     y_iotpot_test = np.ones(len(X_iotpot_test), dtype=np.int64)
 
     # Evaluate the global model on the test set
     (
-        threshold_ae,
-        errors_val,
         errors_benign,
         errors_malicious,
-        errors_iotpot,
         y_pred_benign_percentile,
         y_pred_malicious_percentile,
         y_pred_iotpot_percentile,
@@ -192,8 +184,6 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
         y_pred_malicious,
         y_proba_malicious,
         y_pred_iotpot,
-        y_proba_iotpot,
-        dt,
         dt_tinyml
     ) = test(
         model,
@@ -245,9 +235,6 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
 
     y_proba_benign_dt = np.asarray(y_proba_benign_dt).ravel()
     y_proba_malicious_dt = np.asarray(y_proba_malicious_dt).ravel()
-
-    errors_iotpot = np.asarray(errors_iotpot).ravel()
-    y_proba_iotpot = np.asarray(y_proba_iotpot).ravel()
     
     y_pred_iotpot_ae = np.asarray(
         y_pred_iotpot_percentile

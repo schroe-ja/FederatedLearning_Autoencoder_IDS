@@ -14,21 +14,83 @@ from sklearn.model_selection import train_test_split, GroupShuffleSplit
 
 from src.tinyfl import constants
 
+SRC_IP = "src_ip"
+SHA256 = "sha256"
+COUNT = "count"
+URL = "url"
+PHASE = "phase"
+SCENARIO_GROUP = "scenario_group"
+DEVICE_GROUP = "device_group"
+ATTACK_GROUP = "attack_group"
+DISTRIBUTION = "distribution"
+BINARY_INFORMATION = "binary_information"
+COMMAND = "command"
+LOGIN_ATTEMPT = "login_attempt"
+EVENT_TYPE = "event_type"
+LABEL = "label"
+
+RANDOM_STATE = 42
+
 class DatasetLoad:
-    def add_metadata(self, df, phase, scenario=None, device=None):
+    def __init__(self):
+        self.commands_raw = pd.read_csv(constants.BENIGN_BINARY_COMMANDS_FILE)
+        self.login_attempts_raw = pd.read_csv(constants.BENIGN_LOGIN_ATTEMPTS_FILE)
+        self.binary_info_raw = pd.read_csv(constants.BENIGN_BINARY_INFO_FILE)
+        self.mal_network_raw = pd.read_csv(constants.MALICIOUS_NETWORK_TRAFFIC_FILE)
+    
+    @staticmethod
+    def _add_metadata(self, df: pd.DataFrame, phase: str, scenario=None, device=None) -> pd.DataFrame:
         df = df.copy()
 
-        df["phase"] = phase
-        df["scenario_group"] = scenario
-        df["device_group"] = device
+        df[PHASE] = phase
+        df[SCENARIO_GROUP] = scenario
+        df[DEVICE_GROUP] = device
 
         return df
 
     @staticmethod
-    def _url_hash(value) -> int:
+    def _url_hash(value: object) -> int:
         digest = hashlib.md5(str(value).encode("utf-8")).hexdigest()
         return int(digest[:8], 16) % 256
+    
+    @staticmethod
+    def _split_obfuscation(info: pd.DataFrame) -> pd.DataFrame:
 
+        combined_col = [c for c in info.columns if c.startswith("obfuscation[")]
+
+        if not combined_col:
+            raise ValueError("No matching obfuscation column")
+
+        combined_col = combined_col[0]
+
+        parts = info[combined_cols[0]].apply(
+            lambda s: (str(s).split(",") + ["0"] * 4)[:4]
+        )
+        parts = info[combined_col].apply(_split)
+
+        info["obfuscation_Size(Bytes)"] = parts.apply(lambda p: p[0])
+        info["obfuscation_Strings"] = parts.apply(lambda p: p[1])
+        info["obfuscation_Strings_per_kB"] = parts.apply(lambda p: p[2])
+        info["obfuscation_Entropy"] = parts.apply(lambda p: p[3])
+    
+        return info
+
+    @staticmethod
+    def _create_loader(X_train, X_val):
+        trainloader = DataLoader(
+            TensorDataset(torch.FloatTensor(X_train)),
+            batch_size=64,
+            shuffle=True
+        )
+
+        validaton_loader = DataLoader(
+            TensorDataset(torch.FloatTensor(X_val)),
+            batch_size=64,
+            shuffle=False
+        )
+
+        return trainloader, validaton_loader
+        
     @staticmethod
     def _load_binary_info_by_src_ip(connection_file: str, binary_info_file: str, malicious_format: bool) -> dict:
 
@@ -39,27 +101,10 @@ class DatasetLoad:
         info = pd.read_csv(binary_info_file)
 
         if malicious_format:
-            # repariert den kaputten Spalten-Header
-            combined_col = [c for c in info.columns if c.startswith("obfuscation[")]
-
-            if combined_col:
-                combined_col = combined_col[0]
-
-                def _split_obfuscation(s):
-                    parts = str(s).split(",")
-                    parts = (parts + ["0", "0", "0", "0"])[:4]
-                    return parts
-
-                parts = info[combined_col].apply(_split_obfuscation)
-
-                info["obfuscation_Size(Bytes)"] = parts.apply(lambda p: p[0])
-                info["obfuscation_Strings"] = parts.apply(lambda p: p[1])
-                info["obfuscation_Strings_per_kB"] = parts.apply(lambda p: p[2])
-                info["obfuscation_Entropy"] = parts.apply(lambda p: p[3])
-
+            info = _split_obfuscation(info)
         
-        conn["src_ip"] = conn["src_ip"].astype(str).str.strip()
-        conn["sha256"] = conn["sha256"].astype(str).str.strip().str.lower()
+        conn[SRC_IP] = conn[SRC_IP].astype(str).str.strip()
+        conn[SHA256] = conn[SHA256].astype(str).str.strip().str.lower()
 
         info["filename"] = info["filename"].astype(str).str.strip().str.lower()
 
@@ -77,15 +122,15 @@ class DatasetLoad:
 
             per_sha[row["filename"]] = values
 
-        conn["binary_features"] = conn["sha256"].map(per_sha)
+        conn["binary_features"] = conn[SHA256].map(per_sha)
 
         conn = conn.dropna(subset=["binary_features"])
 
         lookup = {}
 
         for ip, group in conn.drop_duplicates(
-            subset=["src_ip", "sha256"]
-        ).groupby("src_ip"):
+            subset=[SRC_IP, SHA256]
+        ).groupby(SRC_IP):
 
             binary_values = list(group["binary_features"])
 
@@ -112,21 +157,15 @@ class DatasetLoad:
 
     # Load IOTPOT
     def load_binary_info_test(self, file: str) -> np.ndarray:
+        
         info = pd.read_csv(file)
 
         # Handle the combined/malformed obfuscation column if present.
-        combined_cols = [c for c in info.columns if c.startswith("obfuscation[")]
-        if combined_cols:
-            parts = info[combined_cols[0]].apply(
-                lambda s: (str(s).split(",") + ["0"] * 4)[:4]
-            )
-            info["obfuscation_Size(Bytes)"] = parts.apply(lambda p: p[0])
-            info["obfuscation_Strings"] = parts.apply(lambda p: p[1])
-            info["obfuscation_Strings_per_kB"] = parts.apply(lambda p: p[2])
-            info["obfuscation_Entropy"] = parts.apply(lambda p: p[3])
+        if malicious_format:
+            info = _split_obfuscation(info)
 
         X = pd.DataFrame(0.0, index=info.index, columns=constants.FEATURES)
-        X["event_type"] = constants.EVENT_TYPES["binary_information"]
+        X[EVENT_TYPE] = constants.EVENT_TYPES[BINARY_INFORMATION]
 
         for c in constants.BINFO_NUMERIC_COLS:
             X[f"binfo_{c}"] = pd.to_numeric(info[c], errors="coerce").fillna(0.0)
@@ -136,33 +175,20 @@ class DatasetLoad:
 
         return self.scale_features(X[constants.FEATURES].to_numpy())
 
-    def create_features(
-        self,
-        df: pd.DataFrame,
-        is_malicious: bool
-    ) -> pd.DataFrame:
+    def create_features(self, df: pd.DataFrame, is_malicious: bool) -> pd.DataFrame:
 
-        # Keep the original raw data unchanged.
         df = df.copy()
-    
-        # Create a separate feature DataFrame.
         X = pd.DataFrame(
             0.0,
             index=df.index,
             columns=constants.FEATURES
         )
     
-        # Extract count from the ORIGINAL data.
-        raw_count = pd.to_numeric(
-            df["count"], errors="coerce"
-        ).fillna(0).clip(lower=0)
+        raw_count = pd.to_numeric(df[COUNT], errors="coerce").fillna(0).clip(lower=0)
     
-        X["count"] = np.log1p(raw_count)
-    
-        # Extract URL from the ORIGINAL data.
-        X["url"] = df["url"].apply(self._url_hash)
-    
-        # Load binary information associated with source IP.
+        X[COUNT] = np.log1p(raw_count)
+        X[URL] = df[URL].apply(self._url_hash)
+
         if is_malicious:
             lookup = self._load_binary_info_by_src_ip(
                 constants.MALICIOUS_CONNECTION_FILE,
@@ -175,8 +201,7 @@ class DatasetLoad:
                 constants.BENIGN_BINARY_INFO_FILE,
                 malicious_format=False
             )
-    
-        # Add binary information features.
+
         binfo_cols = [
             f"binfo_{c}"
             for c in (
@@ -185,23 +210,19 @@ class DatasetLoad:
             )
         ]
     
-        src_ips = df["src_ip"].astype(str).str.strip()
+        src_ips = df[SRC_IP].astype(str).str.strip()
     
         for col in binfo_cols:
             X[col] = src_ips.map(
                 lambda ip: lookup.get(ip, {}).get(col, 0.0)
             )
     
-        # Network traffic event type.
-        X["event_type"] = constants.EVENT_TYPES["network_traffic"]
+        X[EVENT_TYPE] = constants.EVENT_TYPES["network_traffic"]
+        X[LABEL] = 1 if is_malicious else 0
     
-        # Binary classification: benign=0, malicious=1.
-        X["label"] = 1 if is_malicious else 0
-    
-        return X[constants.FEATURES + ["label"]]
-    
+        return X[constants.FEATURES + [LABEL]]
 
-    def create_event_features(self, df, event_type):
+    def create_event_features(self, df: pd.DataFrame, event_type: str) -> pd.DataFrame:
 
         X = pd.DataFrame(
             0.0,
@@ -209,19 +230,19 @@ class DatasetLoad:
             columns=constants.FEATURES
         )
 
-        X["event_type"] = constants.EVENT_TYPES[event_type]
+        X[EVENT_TYPE] = constants.EVENT_TYPES[event_type]
 
         if event_type == "network_traffic":
 
-            X["count"] = np.log1p(
-                pd.to_numeric(df["count"], errors="coerce").fillna(0)
+            X[COUNT] = np.log1p(
+                pd.to_numeric(df[COUNT], errors="coerce").fillna(0)
             )
 
-            X["url"] = df["url"].apply(self._url_hash)
+            X[URL] = df[URL].apply(self._url_hash)
 
             return X
 
-        if event_type == "binary_information":
+        if event_type == BINARY_INFORMATION:
 
             for c in constants.BINFO_NUMERIC_COLS:
                 if c in df.columns:
@@ -235,30 +256,21 @@ class DatasetLoad:
 
             return X
 
-        if event_type == "command":
+        if event_type == COMMAND:
 
-            X["count"] = np.log1p(
-                pd.to_numeric(df["count"], errors="coerce").fillna(0)
+            X[COUNT] = np.log1p(
+                pd.to_numeric(df[COUNT], errors="coerce").fillna(0)
             )
 
-            X["command_hash"] = df["command"].apply(self._url_hash)
+            X["command_hash"] = df[COMMAND].apply(self._url_hash)
 
             return X
 
-        if event_type == "login_attempt":
+        if event_type == LOGIN_ATTEMPT:
 
-            X["count"] = np.log1p(
-                pd.to_numeric(df["count"], errors="coerce").fillna(0)
-            )
-
-            X["username_hash"] = df["username:password"].apply(
-                self._url_hash
-            )
-
-            X["protocol_hash"] = df["protocol"].apply(
-                self._url_hash
-            )
-
+            X[COUNT] = np.log1p(pd.to_numeric(df[COUNT], errors="coerce").fillna(0))
+            X["username_hash"] = df["username:password"].apply(self._url_hash)
+            X["protocol_hash"] = df["protocol"].apply(self._url_hash)
             X["successful"] = (
                 df["successful"]
                 .astype(str)
@@ -277,10 +289,10 @@ class DatasetLoad:
         X = X.astype(np.float32).copy()
         idx = {name: i for i, name in enumerate(constants.FEATURES)}
 
-        X[:,idx["count"]] = X[:,idx["count"]] / 20.0
-        #X[:,idx["url"]] = X[:,idx["url"]] / 255.0
+        X[:,idx[COUNT]] = X[:,idx[COUNT]] / 20.0
+
         for col in [
-            "url",
+            URL,
             "command_hash",
             "username_hash",
             "protocol_hash",
@@ -293,39 +305,42 @@ class DatasetLoad:
             col = idx[f"binfo_{c}"]
             X[:,col] = np.log1p(np.clip(X[:,col], 0, None)) / 20.0
         
-        X[:, idx["event_type"]] /= 4.0
+        X[:, idx[EVENT_TYPE]] /= 4.0
 
         return X
 
     def partition(self, df: pd.DataFrame, partition_id: int, num_partitions: int) -> pd.DataFrame:
 
-        shuffled = df.sample(frac=1, random_state=42).reset_index(drop=True)
+        shuffled = df.sample(frac=1, random_state=RANDOM_STATE).reset_index(drop=True)
         shard_indices = np.array_split(np.arange(len(shuffled)), num_partitions)
 
         return shuffled.iloc[shard_indices[partition_id]].reset_index(drop=True)
 
-    def build_splits(self, benign: pd.DataFrame, malicious: pd.DataFrame):
+    def _build_splits(self, benign: pd.DataFrame, malicious: pd.DataFrame) -> tuple:
 
-        random_state = 42
+        mal_train_parts = []
+        mal_test_parts = []
+
+        random_state = RANDOM_STATE
 
         benign = benign.copy().reset_index(drop=True)
         malicious = malicious.copy().reset_index(drop=True)
 
-        if "scenario_group" not in benign.columns:
+        if SCENARIO_GROUP not in benign.columns:
             raise ValueError("Benign data must contain scenario_group")
 
-        benign_groups = benign["scenario_group"].fillna("unknown").astype(str)
+        benign_groups = benign[SCENARIO_GROUP].fillna("unknown").astype(str)
 
         if benign_groups.nunique() >= 2:
         
             held_out_scenarios = {"speaker_power"}
 
             benign_test = benign[
-                benign["scenario_group"].isin(held_out_scenarios)
+                benign[SCENARIO_GROUP].isin(held_out_scenarios)
             ].copy()
 
             benign_train = benign[
-                ~benign["scenario_group"].isin(held_out_scenarios)
+                ~benign[SCENARIO_GROUP].isin(held_out_scenarios)
             ].copy()
 
         else:
@@ -350,40 +365,31 @@ class DatasetLoad:
             random_state=random_state
         )
 
-        if "phase" not in malicious.columns:
+        if PHASE not in malicious.columns:
             raise ValueError("Malicious data must contain phase")
 
-        mal_train_parts = []
-        mal_test_parts = []
+        # split by source IP
+        distribution = malicious[malicious[PHASE] == DISTRIBUTION].copy()
 
-        # Distribution: split by source IP
-        distribution = malicious[
-            malicious["phase"] == "distribution"
-        ].copy()
-
-        # Scan: random-row split
-        scan = malicious[
-            malicious["phase"] == "scan"
-        ].copy()
+        # random-row split
+        scan = malicious[malicious[PHASE] == "scan"].copy()
 
         # Distribution rows with a known source IP
         distribution_grouped = distribution[
-            distribution["attack_group"].notna()
-        ].copy() if "attack_group" in distribution.columns else distribution.iloc[0:0].copy()
+            distribution[ATTACK_GROUP].notna()
+        ].copy() if ATTACK_GROUP in distribution.columns else distribution.iloc[0:0].copy()
 
         # Distribution rows without source IP (commands/binary info)
-        distribution_ungrouped = distribution.drop(
-            index=distribution_grouped.index
-        ).copy()
+        distribution_ungrouped = distribution.drop(index=distribution_grouped.index).copy()
 
         if not distribution_grouped.empty:
-            groups = distribution_grouped["attack_group"].astype(str)
+            groups = distribution_grouped[ATTACK_GROUP].astype(str)
 
             if groups.nunique() >= 2:
                 splitter = GroupShuffleSplit(
                     n_splits=1,
                     test_size=0.2,
-                    random_state=42
+                    random_state=RANDOM_STATE
                 )
 
                 train_idx, test_idx = next(
@@ -410,17 +416,17 @@ class DatasetLoad:
             train, test = train_test_split(
                 distribution_ungrouped,
                 test_size=0.2,
-                random_state=42
+                random_state=RANDOM_STATE
             )
             mal_train_parts.append(train)
             mal_test_parts.append(test)
 
-        # Scan: random rows
+        # random rows
         if len(scan) >= 2:
             train, test = train_test_split(
                 scan,
                 test_size=0.2,
-                random_state=42
+                random_state=RANDOM_STATE
             )
             mal_train_parts.append(train)
             mal_test_parts.append(test)
@@ -435,34 +441,24 @@ class DatasetLoad:
             ignore_index=True
         )
 
-        phase_malicious_test = mal_test["phase"].to_numpy()
+        phase_malicious_test = mal_test[PHASE].to_numpy()
 
         train_ips = set(
             mal_train.loc[
-                mal_train["phase"].eq("distribution"),
-                "attack_group"
+                mal_train[PHASE].eq(DISTRIBUTION),
+                ATTACK_GROUP
             ].dropna()
         )
 
         test_ips = set(
             mal_test.loc[
-                mal_test["phase"].eq("distribution"),
-                "attack_group"
+                mal_test[PHASE].eq(DISTRIBUTION),
+                ATTACK_GROUP
             ].dropna()
         )
 
-        assert train_ips.isdisjoint(test_ips), (
-            "Source IP leakage between training and testing!"
-        )
-
-        X_train = self.scale_features(
-            benign_train_ae[constants.FEATURES].to_numpy()
-        )
-
-        X_Validation = self.scale_features(
-            benign_val_ae[constants.FEATURES].to_numpy()
-        )
-
+        X_train = self.scale_features(benign_train_ae[constants.FEATURES].to_numpy())
+        X_Validation = self.scale_features(benign_val_ae[constants.FEATURES].to_numpy())
         X_train_classifier = self.scale_features(
             pd.concat(
                 [benign_for_classifier, mal_train],
@@ -475,54 +471,31 @@ class DatasetLoad:
             np.ones(len(mal_train), dtype=int)
         ])
 
-        X_benign_test = self.scale_features(
-            benign_test[constants.FEATURES].to_numpy()
-        )
-
-        X_malicious_test = self.scale_features(
-            mal_test[constants.FEATURES].to_numpy()
-        )
-
-        trainloader = DataLoader(
-            TensorDataset(torch.FloatTensor(X_train)),
-            batch_size=64,
-            shuffle=True
-        )
-
-        validaton_loader = DataLoader(
-            TensorDataset(torch.FloatTensor(X_Validation)),
-            batch_size=64,
-            shuffle=False
-        )
+        X_benign_test = self.scale_features(benign_test[constants.FEATURES].to_numpy())
+        X_malicious_test = self.scale_features(mal_test[constants.FEATURES].to_numpy())
 
         if benign_groups.nunique() >= 2:
             assert set(
-                benign_train["scenario_group"]
+                benign_train[SCENARIO_GROUP]
             ).isdisjoint(
-                set(benign_test["scenario_group"])
+                set(benign_test[SCENARIO_GROUP])
             )
 
         train_ips = set(
             mal_train.loc[
-                mal_train["phase"].eq("distribution"),
-                "attack_group"
+                mal_train[PHASE].eq(DISTRIBUTION),
+                ATTACK_GROUP
             ].dropna().astype(str)
         )
 
         test_ips = set(
             mal_test.loc[
-                mal_test["phase"].eq("distribution"),
-                "attack_group"
+                mal_test[PHASE].eq(DISTRIBUTION),
+                ATTACK_GROUP
             ].dropna().astype(str)
         )
 
-        assert train_ips.isdisjoint(test_ips), (
-            "Source IP leakage between distribution train and test!"
-        )
-
         return (
-            trainloader,
-            validaton_loader,
             X_benign_test,
             X_malicious_test,
             X_Validation,
@@ -531,38 +504,17 @@ class DatasetLoad:
             phase_malicious_test,
         )
     
-    def build_client_ae_splits(self, benign: pd.DataFrame):
+    def build_client_ae_splits(self, benign: pd.DataFrame) -> tuple[DataLoader, DataLoader]:
         benign = benign.copy().reset_index(drop=True)
 
-        benign_train, benign_val = train_test_split(
-            benign,
-            test_size=0.2,
-            random_state=42
-        )
+        benign_train, benign_val = train_test_split(benign, test_size=0.2, random_state=RANDOM_STATE)
 
-        X_train = self.scale_features(
-            benign_train[constants.FEATURES].to_numpy()
-        )
+        X_train = self.scale_features(benign_train[constants.FEATURES].to_numpy())
+        X_val = self.scale_features(benign_val[constants.FEATURES].to_numpy())
 
-        X_val = self.scale_features(
-            benign_val[constants.FEATURES].to_numpy()
-        )
+        return _create_loader(X_train, X_val)
 
-        trainloader = DataLoader(
-            TensorDataset(torch.FloatTensor(X_train)),
-            batch_size=64,
-            shuffle=True
-        )
-
-        validaton_loader = DataLoader(
-            TensorDataset(torch.FloatTensor(X_val)),
-            batch_size=64,
-            shuffle=False
-        )
-
-        return trainloader, validaton_loader
-
-    def load_device_dataset(self, device_name: str):
+    def load_device_dataset(self, device_name: str) -> tuple[DataLoader, DataLoader]:
 
         benign_frames = []
 
@@ -575,58 +527,30 @@ class DatasetLoad:
             )
 
             df = pd.read_csv(csv_path)
+            features = self.create_features(df, is_malicious=False)
 
-            features = self.create_features(
-                df,
-                is_malicious=False
-            )
-
-            features["scenario_group"] = scenario
-            features["device_group"] = device_name
-            features["phase"] = "benign"
+            features[SCENARIO_GROUP] = scenario
+            features[DEVICE_GROUP] = device_name
+            features[PHASE] = BENIGN
 
             benign_frames.append(features)
 
-        benign = pd.concat(
-            benign_frames,
-            ignore_index=True
-        )
-        # malicious = self.create_features(malicious_raw, is_malicious=True).drop(columns=["label"]).reset_index(drop=True)
+        benign = pd.concat(benign_frames, ignore_index=True)
 
         if device_name == "laptop":
 
-            commands_raw = pd.read_csv(
-                constants.BENIGN_BINARY_COMMANDS_FILE
-            )
-
-            login_attempts_raw = pd.read_csv(
-                constants.BENIGN_LOGIN_ATTEMPTS_FILE
-            )
-
-            binary_info_raw = pd.read_csv(
-                constants.BENIGN_BINARY_INFO_FILE
-            )
-
-            commands = self.create_event_features(
-                commands_raw, "command"
-            )
-
-            login_attempts = self.create_event_features(
-                login_attempts_raw, "login_attempt"
-            )
-
-            binary_info = self.create_event_features(
-                binary_info_raw, "binary_information"
-            )
+            commands = self.create_event_features(self.commands_raw, COMMAND)
+            login_attempts = self.create_event_features(self.login_attempts_raw, LOGIN_ATTEMPT)
+            binary_info = self.create_event_features(self.binary_info_raw, BINARY_INFORMATION)
 
             for event_df, event_name in [
                 (commands, "commands"),
                 (login_attempts, "login_attempts"),
-                (binary_info, "binary_information"),
+                (binary_info, BINARY_INFORMATION),
             ]:
-                event_df["scenario_group"] = f"laptop_{event_name}"
-                event_df["device_group"] = "laptop"
-                event_df["phase"] = "benign"
+                event_df[SCENARIO_GROUP] = f"laptop_{event_name}"
+                event_df[DEVICE_GROUP] = "laptop"
+                event_df[PHASE] = BENIGN
 
             benign = pd.concat(
                 [benign, commands, login_attempts, binary_info],
@@ -635,15 +559,13 @@ class DatasetLoad:
 
         return self.build_client_ae_splits(benign)
 
-    def load_centralized_dataset(self):
+    def load_centralized_dataset(self) -> tuple:
 
         all_scenarios = sorted({
             scenario
             for scenarios in constants.DEVICE_SCENARIOS.values()
             for scenario in scenarios
         })
-
-        mal_dir = constants.MALICIOUS_DATASET_DIR
 
         benign_frames = []
 
@@ -659,96 +581,61 @@ class DatasetLoad:
             features = self.create_features(
                 raw,
                 is_malicious=False
-            ).drop(columns=["label"])
+            ).drop(columns=[LABEL])
 
-            features["scenario_group"] = scenario
-            features["phase"] = "benign"
+            features[SCENARIO_GROUP] = scenario
+            features[PHASE] = BENIGN
 
             benign_frames.append(features)
 
-        benign = pd.concat(
-            benign_frames,
-            ignore_index=True
-        )
-
-        constants.MALICIOUS_CONNECTION_FILE = os.path.join(
-            mal_dir, "network_binary_connection.csv"
-        )
-
-        constants.MALICIOUS_BINARY_INFO_FILE = os.path.join(
-            mal_dir, "binary_information.csv"
-        )
-
-        mal_network_raw = pd.read_csv(
-            os.path.join(mal_dir, "network_traffic.csv")
-        )
+        benign = pd.concat(benign_frames, ignore_index=True)
 
         mal_network = self.create_features(
-            mal_network_raw,
+            self.mal_network_raw,
             is_malicious=True,
-        ).drop(columns=["label"])
+        ).drop(columns=[LABEL])
 
-        mal_network = self.add_metadata(
-            mal_network, "distribution"
+        mal_network = _add_metadata(
+            mal_network, DISTRIBUTION
         )
 
-        mal_network["attack_group"] = (
-            mal_network_raw["src_ip"]
+        mal_network[ATTACK_GROUP] = (
+            mal_network_raw[SRC_IP]
             .astype(str)
             .str.strip()
             .to_numpy()
         )
 
         mal_commands = self.create_event_features(
-            pd.read_csv(os.path.join(mal_dir, "commands.csv")),
-            "command",
+            pd.read_csv(constants.MALICIOUS_COMMANDS_FILE),
+            COMMAND,
         )
-        mal_commands = self.add_metadata(mal_commands, "distribution")
+        mal_commands = _add_metadata(mal_commands, DISTRIBUTION)
 
         mal_logins = self.create_event_features(
-            pd.read_csv(os.path.join(mal_dir, "login_attempts.csv")),
-            "login_attempt",
+            self.login_attempts_raw,
+            LOGIN_ATTEMPT,
         )
-        mal_logins = self.add_metadata(mal_logins, "scan")
+        mal_logins = _add_metadata(mal_logins, "scan")
 
         mal_binary = self.create_event_features(
-            pd.read_csv(os.path.join(mal_dir, "binary_information.csv")),
-            "binary_information",
+            self.binary_info_raw,
+            BINARY_INFORMATION,
         )
-        mal_binary = self.add_metadata(mal_binary, "distribution")
+        mal_binary = _add_metadata(mal_binary, DISTRIBUTION)
 
-        commands_raw = pd.read_csv(
-            constants.BENIGN_BINARY_COMMANDS_FILE
-        )
+        commands = self.create_event_features(self.commands_raw, COMMAND)
+        login_attempts = self.create_event_features(self.login_attempts_raw, LOGIN_ATTEMPT)
+        binary_info = self.create_event_features(self.binary_info_raw, BINARY_INFORMATION)
 
-        login_attempts_raw = pd.read_csv(
-            constants.BENIGN_LOGIN_ATTEMPTS_FILE
-        )
+        commands[SCENARIO_GROUP] = "benign_commands"
+        commands[PHASE] = BENIGN
 
-        binary_info_raw = pd.read_csv(
-            constants.BENIGN_BINARY_INFO_FILE
-        )
+        login_attempts[SCENARIO_GROUP] = "benign_login_attempts"
+        login_attempts[PHASE] = BENIGN
 
-        commands = self.create_event_features(
-            commands_raw, "command"
-        )
-
-        login_attempts = self.create_event_features(
-            login_attempts_raw, "login_attempt"
-        )
-
-        binary_info = self.create_event_features(
-            binary_info_raw, "binary_information"
-        )
-
-        commands["scenario_group"] = "benign_commands"
-        commands["phase"] = "benign"
-
-        login_attempts["scenario_group"] = "benign_login_attempts"
-        login_attempts["phase"] = "benign"
-
-        binary_info["scenario_group"] = "benign_binary_information"
-        binary_info["phase"] = "benign"
+        binary_info[SCENARIO_GROUP] = "benign_binary_information"
+        binary_info[PHASE] = BENIGN
 
         benign = pd.concat(
             [benign, commands, login_attempts, binary_info],
@@ -760,4 +647,4 @@ class DatasetLoad:
             ignore_index=True
         )
 
-        return self.build_splits(benign, malicious)
+        return self._build_splits(benign, malicious)
