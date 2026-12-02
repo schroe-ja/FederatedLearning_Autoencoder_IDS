@@ -24,17 +24,20 @@ from src.tinyfl.evaluation_metrics import EvaluationMetrics
 from src.tinyfl.autoencoder import Autoencoder, phase_recall, malicious_probability, train
 
 from src.utils.dict_utils import merge_dicts
+from src.data.evaluation_data import EvaluationData
+
+from typing import Any
 
 ld = DatasetLoad()
 
 # DecisionTree (DT), alternative to unsupervised Thresholding, small for Tinyml deployment
-def decision_tree(X_features, y_dt, X_features_benign, X_features_malicious, X_features_iotpot):
+def decision_tree(features: dict[str, np.ndarray], y_dt: np.ndarray) -> dict[str, Any]:
 
     md = 4
     cw = 'balanced'
 
     dt = DecisionTreeClassifier(max_depth=md, class_weight=cw) 
-    dt_tinyml = DecisionTreeClassifier(max_depth=md, class_weight=cw)  # This is for exporting to MCU
+    dt_tinyml = DecisionTreeClassifier(max_depth=md, class_weight=cw) # This is for exporting to MCU
 
     dt.fit(X_features, y_dt)  
 
@@ -63,14 +66,14 @@ def decision_tree(X_features, y_dt, X_features_benign, X_features_malicious, X_f
     }
 
 # Unsupervised Thresholding, Percentile
-def calculate_percentile(errors_val, errors_benign, errors_malicious, errors_iotpot):
+def calculate_percentile(errors: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     
-    threshold_percentile = np.percentile(errors_val, 95)
-    print("Threshold percentile 95")
+    threshold_percentile = np.percentile(errors["errors_val"], 95)
+    print("Threshold percentile: 95")
 
-    y_pred_benign_percentile = (errors_benign > threshold_percentile).astype(int)
-    y_pred_malicious_percentile = (errors_malicious > threshold_percentile).astype(int)
-    y_pred_iotpot_percentile = (errors_iotpot > threshold_percentile).astype(int)
+    y_pred_benign_percentile = (errors["errors_benign"] > threshold_percentile).astype(int)
+    y_pred_malicious_percentile = (errors["errors_malicious"] > threshold_percentile).astype(int)
+    y_pred_iotpot_percentile = (errors["errors_iotpot"] > threshold_percentile).astype(int)
 
     return {
         "y_pred_benign_percentile": y_pred_benign_percentile,
@@ -78,10 +81,75 @@ def calculate_percentile(errors_val, errors_benign, errors_malicious, errors_iot
         "y_pred_iotpot_percentile": y_pred_iotpot_percentile
     }
 
-def test(net, X_benign_test, X_malicious_test, X_iotpot_test, X_Validation, partition_id: int, device, X_train_dt, y_dt): 
-    """Validate the model on the test set."""
+def ae_test(net: Autoencoder, data: EvaluationData, device: torch.device) -> dict[str, Any]:
+
+    X_train_dt = torch.FloatTensor(data.X_train_dt).to(device) 
+    X_benign_test = torch.FloatTensor(data.X_benign_test).to(device)
+    X_malicious_test = torch.FloatTensor(data.X_malicious_test).to(device)
+    X_iotpot_test = torch.as_tensor(data.X_iotpot_test, dtype=torch.float32, device=device)
+    
+    #encoding layer for classifier 
+    X_train_encoded = net.encoder(X_train_dt).detach().cpu().numpy() 
+    X_benign_encoded = net.encoder(X_benign_test).numpy()
+    X_malicious_encoded = net.encoder(X_malicious_test).numpy()
+    
+    # Validation reconstruction errors
+    X_val_tensor = torch.FloatTensor(data.X_Validation).to(device)
+    recon_val = net(X_val_tensor)
+    errors_val = torch.mean(torch.square(X_val_tensor - recon_val), dim=1).cpu().numpy()
+
+    # reconstruction error for classifier
+    recon_dt = net(X_train_dt)
+    errors_dt = torch.mean(torch.square(X_train_dt - recon_dt), dim=1).cpu().numpy() 
+    dt_stats = np.std(X_train_dt.cpu().numpy(), axis=1) 
+    
+    # reconstruction error of full Test set
+    recon_benign = net(X_benign_test)
+    errors_benign = torch.mean(
+        torch.square(X_benign_test - recon_benign), dim=1
+    ).cpu().numpy()
+    stats_benign = np.std(X_benign_test.cpu().numpy(), axis=1)
+    
+    recon_malicious = net(X_malicious_test)
+    errors_malicious = torch.mean(
+        torch.square(X_malicious_test - recon_malicious), dim=1
+    ).cpu().numpy()
+    stats_malicious = np.std(X_malicious_test.cpu().numpy(), axis=1)
+
+    recon_iotpot = net(X_iotpot_test)
+    errors_iotpot = torch.mean(
+        torch.square(X_iotpot_test - recon_iotpot), dim=1
+    ).cpu().numpy()
+    stats_iotpot = X_iotpot_test.std(
+        dim=1,
+        correction=0
+    ).cpu().numpy()
+    X_iotpot_encoded = net.encoder(X_iotpot_test).detach().cpu().numpy()
+    
+    mu_val = np.mean(errors_val) 
+    sigma_val = np.std(errors_val) + 1e-8
+
+    return {
+        "X_benign_encoded": X_benign_encoded,
+        "X_train_encoded": X_train_encoded,
+        "X_malicious_encoded": X_malicious_encoded,
+        "X_iotpot_encoded": X_iotpot_encoded,
+        "errors_benign": errors_benign,
+        "errors_malicious": errors_malicious,
+        "errors_dt": errors_dt,
+        "errors_iotpot": errors_iotpot,
+        "errors_val": errors_val,
+        "dt_stats": dt_stats,
+        "stats_benign": stats_benign,
+        "stats_malicious": stats_malicious,
+        "stats_iotpot": stats_iotpot
+    }
+
+def test(net: Autoencoder, data: EvaluationData, device: torch.device, partition_id: int) -> dict[str, Any]:
 
     quantization = 10000
+    erros = {}
+    features = {}
 
     EvaluationMetrics.print_memory_usage()
     net.eval()
@@ -94,92 +162,51 @@ def test(net, X_benign_test, X_malicious_test, X_iotpot_test, X_Validation, part
     net.to(device)
 
     with torch.no_grad():
-         
-        X_train_dt = torch.FloatTensor(X_train_dt).to(device) 
-        X_benign_test = torch.FloatTensor(X_benign_test).to(device)
-        X_malicious_test = torch.FloatTensor(X_malicious_test).to(device)
-        X_iotpot_test = torch.as_tensor(X_iotpot_test, dtype=torch.float32, device=device)
-        
-        #encoding layer for classifier 
-        X_train_encoded = net.encoder(X_train_dt).detach().cpu().numpy() 
-        X_benign_encoded = net.encoder(X_benign_test).numpy()
-        X_malicious_encoded = net.encoder(X_malicious_test).numpy()
-        
-        # Validation reconstruction errors
-        X_val_tensor = torch.FloatTensor(X_Validation).to(device)
-        recon_val = net(X_val_tensor)
-        errors_val = torch.mean(torch.square(X_val_tensor - recon_val), dim=1).cpu().numpy()
+        ae_test_results = ae_test(net, data, device)
 
-        # reconstruction error for classifier
-        recon_dt = net(X_train_dt)
-        errors_dt = torch.mean(torch.square(X_train_dt - recon_dt), dim=1).cpu().numpy() 
-
-        dt_stats = np.std(X_train_dt.cpu().numpy(), axis=1) 
-        
-        # reconstruction error of full Test set
-        recon_benign = net(X_benign_test)
-        errors_benign = torch.mean(
-            torch.square(X_benign_test - recon_benign), dim=1
-        ).cpu().numpy()
-        stats_benign = np.std(X_benign_test.cpu().numpy(), axis=1)
-
-        recon_malicious = net(X_malicious_test)
-        errors_malicious = torch.mean(
-            torch.square(X_malicious_test - recon_malicious), dim=1
-        ).cpu().numpy()
-        stats_malicious = np.std(X_malicious_test.cpu().numpy(), axis=1)
-
-        recon_iotpot = net(X_iotpot_test)
-        errors_iotpot = torch.mean(
-            torch.square(X_iotpot_test - recon_iotpot), dim=1
-        ).cpu().numpy()
-        stats_iotpot = X_iotpot_test.std(
-            dim=1,
-            correction=0
-        ).cpu().numpy()
-
-        X_iotpot_encoded = net.encoder(X_iotpot_test).detach().cpu().numpy()
-        
-        mu_val = np.mean(errors_val) 
-        sigma_val = np.std(errors_val) + 1e-8  
-
-    # For training (used in classifier). Z-score normalisation
-    errors_dt_norm = errors_dt 
-
-    # For testing (used in classifier). Z-score normalisation
-    errors_benign_norm = errors_benign  
-    errors_malicious_norm = errors_malicious  
+    errors = {
+        "errors_benign_norm": ae_test_results["errors_benign"],
+        "errors_malicious_norm": ae_test_results["errors_malicious"],
+        "errors_val": ae_test_results["errors_val"],
+        "errors_iotpot": ae_test_results["errors_iotpot"],
+    }
 
     X_features = np.column_stack([ 
-    X_train_encoded * quantization,  # AE latent * 10000 because int16 would make 0.006 to 0
-    errors_dt_norm * quantization,  # Recon error * 10000 because int16 would make 0.006 to 0
-    dt_stats * quantization  # Flow stats * 10000 because int16 would make 0.006 to 0
+        ae_test_results["X_train_encoded"] * quantization,  # AE latent * 10000 because int16 would make 0.006 to 0
+        ae_test_results["errors_dt"] * quantization,  # Recon error * 10000 because int16 would make 0.006 to 0
+        ae_test_results["dt_stats"] * quantization  # Flow stats * 10000 because int16 would make 0.006 to 0
     ])
+    features["X_features"] = X_features
 
     X_features_benign = np.column_stack([
-        X_benign_encoded * quantization,
-        errors_benign_norm * quantization,
-        stats_benign * quantization
+        ae_test_results["X_benign_encoded"] * quantization,
+        ae_test_results["errors_benign"] * quantization,
+        ae_test_results["stats_benign"] * quantization
     ])  
+    features["X_features_benign"] = X_features_benign
 
     X_features_malicious = np.column_stack([
-        X_malicious_encoded * quantization,
-        errors_malicious_norm * quantization,
-        stats_malicious * quantization
-    ])  
+        ae_test_results["X_malicious_encoded"] * quantization,
+        ae_test_results["errors_malicious"] * quantization,
+        ae_test_results["stats_malicious"] * quantization
+    ]) 
+    features["X_features_malicious"] = X_features_malicious 
 
     X_features_iotpot = np.column_stack([
-        X_iotpot_encoded * quantization,
-        errors_iotpot * quantization,
-        stats_iotpot * quantization,
+        ae_test_results["X_iotpot_encoded"] * quantization,
+        ae_test_results["errors_iotpot"] * quantization,
+        ae_test_results["stats_iotpot"] * quantization,
     ])
+    features["X_features_iotpot"] = X_features_iotpot
+
+    features["y_dt"] = data.y_dt
 
     test_results = merge_dicts(
-        decision_tree(X_features, y_dt, X_features_benign, X_features_malicious, X_features_iotpot),
-        calculate_percentile(errors_val, errors_benign, errors_malicious, errors_iotpot),
+        decision_tree(features),
+        calculate_percentile(errors),
         {
-            "errors_benign": errors_benign,
-            "errors_malicious": errors_malicious
+            "errors_benign": ae_test_results["errors_benign"],
+            "errors_malicious": ae_test_results["errors_malicious"]
         }
     )
 
@@ -202,28 +229,27 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
 
     X_benign_test, X_malicious_test, X_Validation, X_train_dt, y_dt, phase_malicious_test = ld.load_centralized_dataset()
 
-    X_iotpot_test = ld.load_binary_info_test(constants.IOTPOT_BINARY_INFO_FILE)
-    y_iotpot_test = np.ones(len(X_iotpot_test), dtype=np.int64)
+    data = EvaluationData(
+        X_benign_test=X_benign_test,
+        X_malicious_test=X_malicious_test,
+        X_iotpot_test=ld.load_binary_info_test(
+            constants.IOTPOT_BINARY_INFO_FILE
+        ),
+        X_Validation=X_Validation,
+        X_train_dt=X_train_dt,
+        y_dt=y_dt,
+        phase_malicious_test=phase_malicious_test
+    )
 
     # Evaluate the global model on the test set
-    test_results = test(
-        model,
-        X_benign_test,
-        X_malicious_test,
-        X_iotpot_test,
-        X_Validation,
-        1000,
-        device,
-        X_train_dt,
-        y_dt
-    )
+    test_results = test(net, data, device, 1000)
 
     y_pred_iotpot_percentile = test_results["y_pred_iotpot_percentile"]
     y_pred_iotpot = test_results["y_pred_iotpot"]
 
     y_true = np.concatenate([
-        np.zeros(len(X_benign_test), dtype=int),
-        np.ones(len(X_malicious_test), dtype=int),
+        np.zeros(len(data.X_benign_test), dtype=int),
+        np.ones(len(data.X_malicious_test), dtype=int),
     ])
 
     # Map test() outputs to the names used by the metric code
@@ -296,7 +322,7 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
     scan_mask = phase_malicious_test == "scan"
     distribution_mask = phase_malicious_test == "distribution"
 
-    if len(phase_malicious_test) != len(X_malicious_test):
+    if len(phase_malicious_test) != len(data.X_malicious_test):
         raise ValueError(
             "Attack phases do not match malicious test samples"
         )
@@ -313,7 +339,7 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
     # Evaluate each dataset separately
     datasets: dict[str, dict[str, np.ndarray]] = {
         "Benign": {
-            "y_true": np.zeros(len(X_benign_test), dtype=int),
+            "y_true": np.zeros(len(data.X_benign_test), dtype=int),
             "ae_pred": y_pred_benign_ae,
             "dt_pred": y_pred_benign_dt,
         },
@@ -328,10 +354,10 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
             "dt_pred": y_pred_malicious_dt[distribution_mask],
         },
         "IoTPOT": {
-            "y_true": np.ones(len(X_iotpot_test), dtype=int),
+            "y_true": np.ones(len(data.X_iotpot_test), dtype=int),
             "ae_pred": y_pred_iotpot_ae,
             "dt_pred": y_pred_iotpot_dt,
-        },
+        }
     }
 
     benign_mask = (y_true == 0)
@@ -348,7 +374,7 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
     malicious_recall_dt = np.mean(y_pred[malicious_mask] == 1)
 
     # IoTPOT contains only malicious samples, so report detection rate/recall.
-    y_iotpot_true = np.ones(len(X_iotpot_test), dtype=int)
+    y_iotpot_true = np.ones(len(data.X_iotpot_test), dtype=int)
 
     y_pred_iotpot_ae = np.asarray(y_pred_iotpot_percentile).ravel().astype(int)
     y_pred_iotpot_dt = np.asarray(y_pred_iotpot).ravel().astype(int)

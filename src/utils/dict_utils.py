@@ -1,3 +1,5 @@
+from typing import Any
+
 def merge_dicts(*dict_args: dict[str, Any]) -> dict[str, Any]:
     
     result = {}

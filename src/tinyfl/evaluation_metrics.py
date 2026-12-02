@@ -395,7 +395,7 @@ class EvaluationMetrics:
                 )
             )
 
-            print(f"\n========== {name.upper()} ==========")
+            print(f"\n######### {name.upper()} #########")
 
             for model_name in ("AE", "DT"):
                 print(f"\n{model_name}:")
