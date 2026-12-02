@@ -23,14 +23,74 @@ from src.tinyfl import constants
 from src.tinyfl.evaluation_metrics import EvaluationMetrics
 from src.tinyfl.autoencoder import Autoencoder, phase_recall, malicious_probability, train
 
+from src.utils.dict_utils import merge_dicts
+
 ld = DatasetLoad()
 
-def test(net, X_benign_test, X_malicious_test, X_iotpot_test, X_Validation, partition_id, device, X_train_dt, y_dt): 
+# DecisionTree (DT), alternative to unsupervised Thresholding, small for Tinyml deployment
+def decision_tree(X_features, y_dt, X_features_benign, X_features_malicious, X_features_iotpot):
+
+    md = 4
+    cw = 'balanced'
+
+    dt = DecisionTreeClassifier(max_depth=md, class_weight=cw) 
+    dt_tinyml = DecisionTreeClassifier(max_depth=md, class_weight=cw)  # This is for exporting to MCU
+
+    dt.fit(X_features, y_dt)  
+
+    y_pred_benign = dt.predict(X_features_benign)  
+    y_proba_benign = malicious_probability(dt, X_features_benign)  
+
+    y_pred_malicious = dt.predict(X_features_malicious)  
+    y_proba_malicious = malicious_probability(dt, X_features_malicious)
+
+    y_pred_iotpot = dt.predict(X_features_iotpot)
+    y_proba_iotpot = malicious_probability(dt, X_features_iotpot)  
+
+    X_train_int16 = np.clip(X_features, -32768, 32767).astype(np.int16) 
+    dt_tinyml.fit(X_train_int16, y_dt)
+
+    c_model = emlearn.convert(dt_tinyml, method='inline')
+    c_model.save(file='tree_model.h', name='my_model') 
+
+    return {
+        "y_pred_benign": y_pred_benign,
+        "y_proba_benign": y_proba_benign,
+        "y_pred_malicious": y_pred_malicious,
+        "y_proba_malicious": y_proba_malicious,
+        "y_pred_iotpot": y_pred_iotpot,
+        "y_proba_iotpot": y_proba_iotpot
+    }
+
+# Unsupervised Thresholding, Percentile
+def calculate_percentile(errors_val, errors_benign, errors_malicious, errors_iotpot):
+    
+    threshold_percentile = np.percentile(errors_val, 95)
+    print("Threshold percentile 95")
+
+    y_pred_benign_percentile = (errors_benign > threshold_percentile).astype(int)
+    y_pred_malicious_percentile = (errors_malicious > threshold_percentile).astype(int)
+    y_pred_iotpot_percentile = (errors_iotpot > threshold_percentile).astype(int)
+
+    return {
+        "y_pred_benign_percentile": y_pred_benign_percentile,
+        "y_pred_malicious_percentile": y_pred_malicious_percentile,
+        "y_pred_iotpot_percentile": y_pred_iotpot_percentile
+    }
+
+def test(net, X_benign_test, X_malicious_test, X_iotpot_test, X_Validation, partition_id: int, device, X_train_dt, y_dt): 
     """Validate the model on the test set."""
+
+    quantization = 10000
 
     EvaluationMetrics.print_memory_usage()
     net.eval()
-    print("testing device", partition_id)
+
+    if partition_id == 1000:
+        print("Global Evaluation")
+    else:
+        print("Client: ", partition_id)
+
     net.to(device)
 
     with torch.no_grad():
@@ -91,68 +151,41 @@ def test(net, X_benign_test, X_malicious_test, X_iotpot_test, X_Validation, part
     errors_malicious_norm = errors_malicious  
 
     X_features = np.column_stack([ 
-    X_train_encoded * 10000,  # AE latent * 10000 because int16 would make 0.006 to 0
-    errors_dt_norm * 10000,  # Recon error * 10000 because int16 would make 0.006 to 0
-    dt_stats * 10000  # Flow stats * 10000 because int16 would make 0.006 to 0
-    ])  # 8D total with 67 architecture, new architecture 8d since bottleneck is 6
-    
-    # DecisionTree (DT), alternative to unsupervised Thresholding,small for Tinyml deployment
-    dt = DecisionTreeClassifier(max_depth=4, class_weight='balanced')  # 16 leaves max  
-    dt_tinyml = DecisionTreeClassifier(max_depth=4, class_weight='balanced')  # 16 leaves max  ; This is for exporting to MCU
+    X_train_encoded * quantization,  # AE latent * 10000 because int16 would make 0.006 to 0
+    errors_dt_norm * quantization,  # Recon error * 10000 because int16 would make 0.006 to 0
+    dt_stats * quantization  # Flow stats * 10000 because int16 would make 0.006 to 0
+    ])
 
     X_features_benign = np.column_stack([
-        X_benign_encoded * 10000,
-        errors_benign_norm * 10000,
-        stats_benign * 10000
+        X_benign_encoded * quantization,
+        errors_benign_norm * quantization,
+        stats_benign * quantization
     ])  
 
     X_features_malicious = np.column_stack([
-        X_malicious_encoded * 10000,
-        errors_malicious_norm * 10000,
-        stats_malicious * 10000
+        X_malicious_encoded * quantization,
+        errors_malicious_norm * quantization,
+        stats_malicious * quantization
     ])  
 
     X_features_iotpot = np.column_stack([
-        X_iotpot_encoded * 10000,
-        errors_iotpot * 10000,
-        stats_iotpot * 10000,
+        X_iotpot_encoded * quantization,
+        errors_iotpot * quantization,
+        stats_iotpot * quantization,
     ])
-    
-    # DT fit and predict
-    dt.fit(X_features, y_dt)  
-    y_pred_benign = dt.predict(X_features_benign)  
-    y_proba_benign = malicious_probability(dt, X_features_benign)  
-    y_pred_malicious = dt.predict(X_features_malicious)  
-    y_proba_malicious = malicious_probability(dt, X_features_malicious)  
 
-    # Unsupervised Thresholding, Percentile
-    threshold_percentile = np.percentile(errors_val, 95)
-    print("Threshold percentile 95")
-
-    y_pred_benign_percentile = (errors_benign > threshold_percentile).astype(int)
-    y_pred_malicious_percentile = (errors_malicious > threshold_percentile).astype(int)
-    y_pred_iotpot_percentile = (errors_iotpot > threshold_percentile).astype(int)
-    y_pred_iotpot = dt.predict(X_features_iotpot)
-    y_proba_iotpot = malicious_probability(dt, X_features_iotpot)
+    test_results = merge_dicts(
+        decision_tree(X_features, y_dt, X_features_benign, X_features_malicious, X_features_iotpot),
+        calculate_percentile(errors_val, errors_benign, errors_malicious, errors_iotpot),
+        {
+            "errors_benign": errors_benign,
+            "errors_malicious": errors_malicious
+        }
+    )
 
     EvaluationMetrics.print_memory_usage()
 
-    X_train_int16 = np.clip(X_features, -32768, 32767).astype(np.int16) 
-    dt_tinyml.fit(X_train_int16, y_dt) 
-
-    return (
-        errors_benign,
-        errors_malicious,
-        y_pred_benign_percentile,
-        y_pred_malicious_percentile,
-        y_pred_iotpot_percentile,
-        y_pred_benign,
-        y_proba_benign,
-        y_pred_malicious,
-        y_proba_malicious,
-        y_pred_iotpot,
-        dt_tinyml
-    )
+    return test_results
 
 def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
     """Evaluate model on central data."""
@@ -173,19 +206,7 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
     y_iotpot_test = np.ones(len(X_iotpot_test), dtype=np.int64)
 
     # Evaluate the global model on the test set
-    (
-        errors_benign,
-        errors_malicious,
-        y_pred_benign_percentile,
-        y_pred_malicious_percentile,
-        y_pred_iotpot_percentile,
-        y_pred_benign,
-        y_proba_benign,
-        y_pred_malicious,
-        y_proba_malicious,
-        y_pred_iotpot,
-        dt_tinyml
-    ) = test(
+    test_results = test(
         model,
         X_benign_test,
         X_malicious_test,
@@ -197,20 +218,23 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
         y_dt
     )
 
+    y_pred_iotpot_percentile = test_results["y_pred_iotpot_percentile"]
+    y_pred_iotpot = test_results["y_pred_iotpot"]
+
     y_true = np.concatenate([
         np.zeros(len(X_benign_test), dtype=int),
         np.ones(len(X_malicious_test), dtype=int),
     ])
 
     # Map test() outputs to the names used by the metric code
-    y_pred_benign_ae = y_pred_benign_percentile
-    y_pred_malicious_ae = y_pred_malicious_percentile
+    y_pred_benign_ae = test_results["y_pred_benign_percentile"]
+    y_pred_malicious_ae = test_results["y_pred_malicious_percentile"]
 
-    y_pred_benign_dt = y_pred_benign
-    y_pred_malicious_dt = y_pred_malicious
+    y_pred_benign_dt = test_results["y_pred_benign"]
+    y_pred_malicious_dt = test_results["y_pred_malicious"]
 
-    y_proba_benign_dt = y_proba_benign
-    y_proba_malicious_dt = y_proba_malicious
+    y_proba_benign_dt = test_results["y_proba_benign"]
+    y_proba_malicious_dt = test_results["y_proba_malicious"]
 
     phase_results_ae = phase_recall(
         y_pred_malicious_ae,
@@ -225,8 +249,8 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
     )
 
     # Flatten arrays so metrics receive one-dimensional inputs
-    errors_benign = np.asarray(errors_benign).ravel()
-    errors_malicious = np.asarray(errors_malicious).ravel()
+    errors_benign = np.asarray(test_results["errors_benign"]).ravel()
+    errors_malicious = np.asarray(test_results["errors_malicious"]).ravel()
 
     y_pred_benign_ae = np.asarray(y_pred_benign_ae).ravel().astype(int)
     y_pred_malicious_ae = np.asarray(y_pred_malicious_ae).ravel().astype(int)
@@ -362,9 +386,6 @@ def global_evaluate(server_round: int, arrays: ArrayRecord) -> MetricRecord:
         f"{len(y_iotpot_true)} detected "
         f"({iotpot_recall_dt:.2%} recall, DT)"
     )
-    
-    c_model = emlearn.convert(dt_tinyml, method='inline')
-    c_model.save(file='tree_model.h', name='my_model') 
 
     end_time = time.time()
 

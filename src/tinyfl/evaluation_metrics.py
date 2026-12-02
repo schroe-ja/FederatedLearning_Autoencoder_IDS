@@ -16,6 +16,8 @@ from sklearn.metrics import (
 
 from flwr.app import MetricRecord
 
+from src.utils.dict_utils import merge_dicts
+
 
 # Self written evaluation metrics
 class EvaluationMetrics:
@@ -70,17 +72,6 @@ class EvaluationMetrics:
             f"tp_{suffix}": int(tp),
             f"fp_{suffix}": int(fp),
         }
-
-    @staticmethod
-    def _merge_dicts(
-        *dict_args: dict[str, Any],
-    ) -> dict[str, Any]:
-        result = {}
-
-        for dictionary in dict_args:
-            result.update(dictionary)
-
-        return result
 
     @staticmethod
     def _safe_div(
@@ -428,7 +419,7 @@ class EvaluationMetrics:
 
     def metrics(self) -> MetricRecord:
 
-        metrics = self._merge_dicts(
+        metrics = merge_dicts(
             self.accuracy(),
             self.fnr_fpr(),
             self.fdr(),
