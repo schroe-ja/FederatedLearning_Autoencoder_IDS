@@ -29,7 +29,7 @@ class GlobalDataLoader:
         self.binary_info_raw = pd.read_csv(constants.BENIGN_BINARY_INFO_FILE)
         self.mal_network_raw = pd.read_csv(constants.MALICIOUS_NETWORK_TRAFFIC_FILE)
 
-    def load_global_data(self) -> tuple:
+    def load_global_data(self, baseline: bool = False) -> tuple:
 
         all_scenarios = sorted({
             scenario
@@ -116,5 +116,8 @@ class GlobalDataLoader:
             [mal_network, mal_commands, mal_logins, mal_binary],
             ignore_index=True
         )
+
+        if baseline:
+            return self.splitting.build_baseline_splits(benign, malicious)[2:]
 
         return self.splitting.build_splits(benign, malicious)

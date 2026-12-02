@@ -13,9 +13,9 @@ class GlobalEvaluation:
     def __init__(self):
         self.data_manager = DataManager()
 
-    def load_evaluation_data(self) -> EvaluationData:
+    def load_evaluation_data(self, baseline: bool = False) -> EvaluationData:
 
-        X_benign_test, X_malicious_test, X_Validation, X_train_dt, y_dt, phase_malicious_test = self.data_manager.load_global_data()
+        X_benign_test, X_malicious_test, X_Validation, X_train_dt, y_dt, phase_malicious_test = self.data_manager.load_global_data(baseline)
 
         return EvaluationData(
             X_benign_test=X_benign_test,

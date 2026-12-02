@@ -6,6 +6,9 @@ from src.tinyfl.sota.evaluation_pipeline.model_test import ModelTest
 from src.tinyfl.sota.evaluation_pipeline.global_evaluation import GlobalEvaluation
 
 class EvaluationManager:
+    def __init__(self, baseline: bool = False):
+        self.baseline = baseline
+
     def run(self, server_round: int, arrays: ArrayRecord) -> MetricRecord:
         print("Starting evaluation pipeline...")
 
@@ -21,8 +24,8 @@ class EvaluationManager:
 
         print("Load evaluation data...")
         # ---- 2. Load evaluation data ----
-        data = load_evaluation_data()
-        test_results = model_test.test(net, data, device, 1000)
+        data = global_eval.load_evaluation_data(self.baseline)
+        test_results = model_test.test(net, data, device, 1000, self.baseline)
 
         print("Prepare and combine predictions...")
         # ---- 3. Prepare and combine predictions ----

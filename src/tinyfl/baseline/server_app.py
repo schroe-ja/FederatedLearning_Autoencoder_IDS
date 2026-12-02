@@ -8,6 +8,7 @@ from flwr.serverapp.strategy import FedProx
 
 from src.tinyfl.baseline.task import global_evaluate
 from src.tinyfl.autoencoder import Autoencoder
+from src.tinyfl.evaluation_pipeline.evaluation_manager import EvaluationManager
 
 # Create ServerApp
 app = ServerApp()
@@ -30,13 +31,14 @@ def main(grid: Grid, context: Context) -> None:
     # Initialize FedProx strategy
     strategy = FedProx(fraction_train=fraction_train)
 
+    evaluation_manager = EvaluationManager(baseline=True)
     # Start strategy, run FedProx for `num_rounds`
     result = strategy.start(
         grid=grid,
         initial_arrays=arrays,
         train_config=ConfigRecord({"lr": lr, "mu": mu}),
         num_rounds=num_rounds,  
-        evaluate_fn=global_evaluate,
+        evaluate_fn=evaluation_manager.run
     )
 
     # Save final model to disk

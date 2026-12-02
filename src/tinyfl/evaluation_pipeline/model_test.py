@@ -64,7 +64,7 @@ class ModelTest:
             "y_pred_iotpot_percentile": y_pred_iotpot_percentile
         }
 
-    def ae_test(net: Autoencoder, data: EvaluationData, device: torch.device) -> dict[str, Any]:
+    def ae_test(net: Autoencoder, data: EvaluationData, device: torch.device, baseline: bool = False) -> dict[str, Any]:
 
         X_train_dt = torch.FloatTensor(data.X_train_dt).to(device) 
         X_benign_test = torch.FloatTensor(data.X_benign_test).to(device)
@@ -105,7 +105,7 @@ class ModelTest:
         ).cpu().numpy()
         stats_iotpot = X_iotpot_test.std(
             dim=1,
-            correction=0
+            correction=1 if baseline else 0
         ).cpu().numpy()
         X_iotpot_encoded = net.encoder(X_iotpot_test).detach().cpu().numpy()
 
@@ -125,7 +125,7 @@ class ModelTest:
             "stats_iotpot": stats_iotpot
         }
 
-    def test(net: Autoencoder, data: EvaluationData, device: torch.device, partition_id: int) -> dict[str, Any]:
+    def test(net: Autoencoder, data: EvaluationData, device: torch.device, partition_id: int, baseline: bool = False) -> dict[str, Any]:
 
         quantization = 10000
         features = {}
@@ -141,7 +141,7 @@ class ModelTest:
         net.to(device)
 
         with torch.no_grad():
-            ae_test_results = self.ae_test(net, data, device)
+            ae_test_results = self.ae_test(net, data, device, baseline)
 
         errors = {
             "errors_benign": ae_test_results["errors_benign"],

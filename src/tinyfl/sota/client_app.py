@@ -29,7 +29,7 @@ from sklearn.metrics import (
 
 from src.tinyfl.autoencoder import Autoencoder
 from src.tinyfl.autoencoder import train as train_fn
-from src.tinyfl.sota.dataset_pipeline.data_manager import DataManager
+from src.tinyfl.dataset_pipeline.data_manager import DataManager
 from src.tinyfl import constants
 
 torch.use_deterministic_algorithms(True)

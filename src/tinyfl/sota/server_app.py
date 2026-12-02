@@ -6,7 +6,7 @@ from flwr.app import ArrayRecord, ConfigRecord, Context
 from flwr.serverapp import Grid, ServerApp
 from flwr.serverapp.strategy import FedProx
 
-from src.tinyfl.sota.evaluation_pipeline.evaluation_manager import EvaluationManager
+from src.tinyfl.evaluation_pipeline.evaluation_manager import EvaluationManager
 from src.tinyfl.autoencoder import Autoencoder
 
 # Create ServerApp
@@ -42,7 +42,7 @@ def main(grid: Grid, context: Context) -> None:
         initial_arrays=arrays,
         train_config=ConfigRecord({"lr": lr, "mu": mu}),
         num_rounds=num_rounds,  
-        evaluate_fn=evaluation_manager.run,
+        evaluate_fn=evaluation_manager.run
     )
 
     # Save final model to disk

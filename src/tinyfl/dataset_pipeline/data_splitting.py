@@ -205,3 +205,83 @@ class DataSplitting:
         X_val = self.feature_builder.scale_features(benign_val[constants.FEATURES].to_numpy())
 
         return self.data_loader.create_loader(X_train, X_val)
+    
+    def build_baseline_splits(self, benign: pd.DataFrame, malicious: pd.DataFrame) -> tuple:
+
+        benign_train, benign_test = train_test_split(
+            benign,
+            test_size=0.2,
+            random_state=RANDOM_STATE
+        )
+
+        benign_train_ae, benign_val_ae = train_test_split(
+            benign_train,
+            test_size=0.2,
+            random_state=RANDOM_STATE
+        )
+
+        benign_train_ae, benign_for_classifier = train_test_split(
+            benign_train_ae,
+            test_size=0.2,
+            random_state=RANDOM_STATE
+        )
+
+        if len(malicious) >= 2:
+            mal_train, mal_test = train_test_split(
+                malicious,
+                test_size=0.2,
+                random_state=RANDOM_STATE
+            )
+        else:
+            mal_train = malicious.copy()
+            mal_test = malicious.iloc[0:0].copy()
+
+        phase_malicious_test = mal_test[PHASE].to_numpy()
+
+        X_train = self.feature_builder.scale_features(
+            benign_train_ae[constants.FEATURES].to_numpy()
+        )
+
+        X_Validation = self.feature_builder.scale_features(
+            benign_val_ae[constants.FEATURES].to_numpy()
+        )
+
+        X_train_classifier = self.feature_builder.scale_features(
+            pd.concat(
+                [benign_for_classifier, mal_train],
+                ignore_index=True
+            )[constants.FEATURES].to_numpy()
+        )
+
+        y_class = np.concatenate([
+            np.zeros(len(benign_for_classifier), dtype=int),
+            np.ones(len(mal_train), dtype=int)
+        ])
+
+        X_benign_test = self.feature_builder.scale_features(
+            benign_test[constants.FEATURES].to_numpy()
+        )
+
+        X_malicious_test = self.feature_builder.scale_features(
+            mal_test[constants.FEATURES].to_numpy()
+        )
+
+        trainloader, validation_loader = self.data_loader.create_loader(
+            X_train,
+            X_Validation,
+            baseline=True
+        )
+
+        if len(malicious) >= 2:
+            assert set(mal_train.index).isdisjoint(mal_test.index)
+
+        return (
+            trainloader,
+            validation_loader,
+            X_benign_test,
+            X_malicious_test,
+            X_Validation,
+            X_train_classifier,
+            y_class,
+            phase_malicious_test
+        )

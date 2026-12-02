@@ -19,7 +19,7 @@ class DatasetLoader:
 
         self.preparation = DataPreparation()
 
-    def create_loader(self, X_train: np.ndarray, X_val: np.ndarray) -> tuple[DataLoader, DataLoader]:
+    def create_loader(self, X_train: np.ndarray, X_val: np.ndarray, baseline: bool = False) -> tuple[DataLoader, DataLoader]:
         trainloader = DataLoader(
             TensorDataset(torch.FloatTensor(X_train)),
             batch_size=64,
@@ -29,7 +29,7 @@ class DatasetLoader:
         validaton_loader = DataLoader(
             TensorDataset(torch.FloatTensor(X_val)),
             batch_size=64,
-            shuffle=False
+            shuffle=baseline
         )
 
         return trainloader, validaton_loader
