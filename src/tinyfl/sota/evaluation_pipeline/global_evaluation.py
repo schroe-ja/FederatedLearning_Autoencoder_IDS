@@ -5,22 +5,22 @@ from typing import Any
 from flwr.app import ArrayRecord, MetricRecord
 
 from src.tinyfl import constants
-from src.tinyfl.sota.dataset_load_tpot import DatasetLoad
 from src.tinyfl.autoencoder import Autoencoder
-
+from src.tinyfl.sota.dataset_pipeline.data_manager import DataManager
 from src.data.evaluation_data import EvaluationData
 
-ld = DatasetLoad()
-
 class GlobalEvaluation:
+    def __init__(self):
+        self.data_manager = DataManager()
+
     def load_evaluation_data(self) -> EvaluationData:
 
-        X_benign_test, X_malicious_test, X_Validation, X_train_dt, y_dt, phase_malicious_test = ld.load_centralized_dataset()
+        X_benign_test, X_malicious_test, X_Validation, X_train_dt, y_dt, phase_malicious_test = self.data_manager.load_global_data()
 
         return EvaluationData(
             X_benign_test=X_benign_test,
             X_malicious_test=X_malicious_test,
-            X_iotpot_test=ld.load_binary_info_test(
+            X_iotpot_test=self.data_manager.load_iotpot_data(
                 constants.IOTPOT_BINARY_INFO_FILE
             ),
             X_Validation=X_Validation,

@@ -29,15 +29,13 @@ from sklearn.metrics import (
 
 from src.tinyfl.autoencoder import Autoencoder
 from src.tinyfl.autoencoder import train as train_fn
-
+from src.tinyfl.sota.dataset_pipeline.data_manager import DataManager
 from src.tinyfl import constants
-
-from src.tinyfl.sota.dataset_load_tpot import DatasetLoad # T-Pot dataset, one client per IoT device
 
 torch.use_deterministic_algorithms(True)
 
 app = ClientApp()
-ld = DatasetLoad()
+data_manager = DataManager()
 
 @staticmethod
 def select_client_groups(df, device_name, device_names, group_column):
@@ -80,7 +78,7 @@ def train(msg: Message, context: Context):
     num_partitions = int(context.node_config["num-partitions"])
     partition = partition_id
 
-    trainloader, validaton_loader = ld.load_device_dataset(
+    trainloader, validaton_loader = data_manager.load_device_dataset(
         device_name
     )
 
@@ -130,9 +128,7 @@ def evaluate(msg: Message, context: Context):
     device_name = str(context.node_config["which_dataset"])
     partition = partition_id
 
-    trainloader, validaton_loader = ld.load_device_dataset(
-        device_name
-    )
+    trainloader, validaton_loader = data_manager.load_device_dataset(device_name)
 
     total_loss = 0.0
     total_examples = 0
