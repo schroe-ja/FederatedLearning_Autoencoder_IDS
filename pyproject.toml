@@ -25,7 +25,6 @@ dependencies = [
     "onnx>=1.18",
     "emlearn",
     "tensorflow==2.18.0",
-    "dataclasses",
     "typing"
 ]
 
